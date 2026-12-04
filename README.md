@@ -1,4 +1,4 @@
-# stride_tracker
+# stride_app
 
 A new Flutter project.
 

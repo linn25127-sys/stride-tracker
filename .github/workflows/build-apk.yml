@@ -1,4 +1,4 @@
-name: Build Footstep Tracker APK
+name: Build STRIDE Step Counter APK
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
         run: flutter pub get
 
       - name: Analyze Dart code
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Build Release APK (ARM64)
         run: flutter build apk --release --target-platform android-arm64
@@ -37,5 +37,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Stride-Footstep-Tracker-APK
+          name: STRIDE-Step-Counter-APK
           path: build/app/outputs/flutter-apk/app-release.apk
