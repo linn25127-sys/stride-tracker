@@ -36,12 +36,19 @@ class _BadgesScreenState extends State<BadgesScreen> {
     final theme = Theme.of(context);
     final s = widget.state;
 
+    // Real milestone unlock rules (zero false unlocks at 0 steps)
     final badges = [
       (
-        '7-Day\nStreak',
-        Icons.local_fire_department_rounded,
+        'First\n100 Steps',
+        Icons.directions_walk_rounded,
+        WalklyColors.mint,
+        s.todaySteps >= 100 || s.totalWeeklySteps >= 100,
+      ),
+      (
+        '5K Mover',
+        Icons.bolt_rounded,
         WalklyColors.coral,
-        s.streakDays >= 7,
+        s.todaySteps >= 5000 || s.weeklySteps.any((v) => v >= 5000),
       ),
       (
         '10K Club',
@@ -50,25 +57,26 @@ class _BadgesScreenState extends State<BadgesScreen> {
         s.todaySteps >= 10000 || s.weeklySteps.any((v) => v >= 10000),
       ),
       (
-        '50 km\nWalked',
+        'Hydration\nPro',
+        Icons.water_drop_rounded,
+        WalklyColors.blue,
+        s.waterCups >= s.waterGoalCups,
+      ),
+      (
+        '7-Day\nStreak',
+        Icons.local_fire_department_rounded,
+        WalklyColors.coral,
+        s.streakDays >= 7,
+      ),
+      (
+        '50 km\nExplorer',
         Icons.public_rounded,
         WalklyColors.blue,
-        s.totalWeeklyKm >= 40,
-      ),
-      ('Early Bird', Icons.wb_sunny_rounded, WalklyColors.mint, true),
-      (
-        '15K Hero',
-        Icons.bolt_rounded,
-        WalklyColors.coral,
-        s.todaySteps >= 15000,
-      ),
-      (
-        '30-Day\nLegend',
-        Icons.workspace_premium_rounded,
-        WalklyColors.amber,
-        s.streakDays >= 30,
+        s.lifetimeKm >= 50.0,
       ),
     ];
+
+    final unlockedCount = badges.where((b) => b.$4).length;
 
     return ListView(
       physics: const BouncingScrollPhysics(),
@@ -84,7 +92,23 @@ class _BadgesScreenState extends State<BadgesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Badges & Achievements', style: theme.textTheme.titleMedium),
+              Row(
+                children: [
+                  Text(
+                    'Badges & Achievements',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const Spacer(),
+                  Text(
+                    '$unlockedCount / ${badges.length}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: WalklyColors.coral,
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 18),
               GridView.builder(
                 shrinkWrap: true,

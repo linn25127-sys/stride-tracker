@@ -1,9 +1,11 @@
-import 'package:flutter/services.dart';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../state/walkly_state.dart';
 import '../theme/walkly_theme.dart';
 import '../widgets/horseshoe_step_arc.dart';
+import '../widgets/walkly_dialogs.dart';
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key, required this.state});
@@ -39,19 +41,11 @@ class TodayScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const activeSlots = [
-      0.22,
-      0.08,
-      0.42,
-      0.72,
-      0.34,
-      0.86,
-      0.92,
-      0.76,
-      0.24,
-      0.40,
-      0.16,
-    ];
+
+    // Real hourly steps for 08:00..18:00 (11 slots)
+    final slotHours = List<int>.generate(11, (i) => 8 + i);
+    final slotSteps = slotHours.map((h) => state.hourlySteps[h]).toList();
+    final maxHour = slotSteps.fold<int>(0, math.max);
 
     return ListView(
       physics: const BouncingScrollPhysics(),
@@ -73,28 +67,30 @@ class TodayScreen extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    behavior: SnackBarBehavior.floating,
-                    backgroundColor: WalklyColors.ink,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    content: Text(
-                      state.stepsRemaining > 0
-                          ? '${fmtNum(state.stepsRemaining)} steps left to hit your daily goal!'
-                          : 'Daily step goal reached! Great job!',
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  onPressed: () => showNotificationSheet(context, state),
+                  icon: const Icon(
+                    Icons.notifications_none_rounded,
+                    color: WalklyColors.ink,
+                  ),
+                ),
+                if (state.permissions.notifications)
+                  Positioned(
+                    right: 11,
+                    top: 11,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: WalklyColors.coral,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
-                );
-              },
-              icon: const Icon(
-                Icons.notifications_none_rounded,
-                color: WalklyColors.ink,
-              ),
+              ],
             ),
             const SizedBox(width: 4),
             GestureDetector(
@@ -118,11 +114,13 @@ class TodayScreen extends StatelessWidget {
         ),
         const SizedBox(height: 18),
 
-        // Hero Horseshoe Step Arc Card
+        // Hero Horseshoe Step Arc Card (0-start, zero overlap, custom sneaker, Tracking/Pause pill)
         HorseshoeStepArc(
           steps: state.todaySteps,
           goal: state.dailyGoal,
           streakDays: state.streakDays,
+          isPaused: state.isPaused,
+          onTogglePause: state.togglePauseTracking,
         ),
         const SizedBox(height: 14),
 
@@ -162,7 +160,15 @@ class TodayScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        // Active Hours Card
+        // Water Intake Hydration Tracker Card (matching preview right phone)
+        _WaterIntakeCard(state: state),
+        const SizedBox(height: 14),
+
+        // BMI Health Range Gauge Card (matching preview right phone)
+        _BmiHealthCard(state: state),
+        const SizedBox(height: 14),
+
+        // Real Active Hours Card
         Container(
           padding: const EdgeInsets.all(20),
           decoration: walklyCardDecoration(),
@@ -173,28 +179,14 @@ class TodayScreen extends StatelessWidget {
                 children: [
                   Text('Active Hours', style: theme.textTheme.titleMedium),
                   const Spacer(),
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      state.addSteps(50);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: WalklyColors.coralSoft,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Text(
-                        '+50 Walk',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: WalklyColors.coral,
-                        ),
-                      ),
+                  Text(
+                    state.todaySteps == 0
+                        ? 'Ready to walk'
+                        : '${fmtNum(state.todaySteps)} today',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: WalklyColors.inkMuted,
                     ),
                   ),
                 ],
@@ -203,9 +195,12 @@ class TodayScreen extends StatelessWidget {
               SizedBox(
                 height: 70,
                 child: Row(
-                  children: List.generate(activeSlots.length, (i) {
-                    final v = activeSlots[i];
-                    final isMint = i == 8 || i == 9;
+                  children: List.generate(slotSteps.length, (i) {
+                    final s = slotSteps[i];
+                    final ratio = (maxHour > 0 && s > 0)
+                        ? (s / maxHour).clamp(0.14, 1.0)
+                        : 0.0;
+                    final isCurrentHour = slotHours[i] == DateTime.now().hour;
                     return Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -216,18 +211,22 @@ class TodayScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           alignment: Alignment.bottomCenter,
-                          child: FractionallySizedBox(
-                            heightFactor: v,
-                            widthFactor: 1.0,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: isMint
-                                    ? WalklyColors.mint
-                                    : WalklyColors.coral,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
+                          child: ratio > 0
+                              ? FractionallySizedBox(
+                                  heightFactor: ratio,
+                                  widthFactor: 1.0,
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 350),
+                                    curve: Curves.easeOutCubic,
+                                    decoration: BoxDecoration(
+                                      color: isCurrentHour
+                                          ? WalklyColors.mint
+                                          : WalklyColors.coral,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                )
+                              : null,
                         ),
                       ),
                     );
@@ -279,6 +278,273 @@ class TodayScreen extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _WaterIntakeCard extends StatelessWidget {
+  const _WaterIntakeCard({required this.state});
+
+  final WalklyState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: walklyCardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Water Intake', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${state.waterCups} / ${state.waterGoalCups} cups • ${fmtNum(state.waterMl)} ml',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                onTap: state.addWaterCup,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: WalklyColors.blue,
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: WalklyColors.blue.withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    '+250 ml',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(state.waterGoalCups, (i) {
+              final filled = i < state.waterCups;
+              return GestureDetector(
+                onTap: () {
+                  if (filled && i == state.waterCups - 1) {
+                    state.setWaterCups(i);
+                  } else {
+                    state.setWaterCups(i + 1);
+                  }
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  width: 32,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: filled
+                        ? WalklyColors.blueSoft
+                        : WalklyColors.surfaceSoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    filled
+                        ? Icons.water_drop_rounded
+                        : Icons.water_drop_outlined,
+                    size: 19,
+                    color: filled ? WalklyColors.blue : WalklyColors.inkMuted,
+                  ),
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BmiHealthCard extends StatelessWidget {
+  const _BmiHealthCard({required this.state});
+
+  final WalklyState state;
+
+  Color _statusColor(String cat) {
+    switch (cat) {
+      case 'Underweight':
+        return WalklyColors.blue;
+      case 'Healthy':
+        return WalklyColors.mint;
+      case 'Overweight':
+        return WalklyColors.amber;
+      default:
+        return WalklyColors.coral;
+    }
+  }
+
+  Color _statusBg(String cat) {
+    switch (cat) {
+      case 'Underweight':
+        return WalklyColors.blueSoft;
+      case 'Healthy':
+        return WalklyColors.mintSoft;
+      case 'Overweight':
+        return WalklyColors.amberSoft;
+      default:
+        return WalklyColors.coralSoft;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bmiVal = state.bmi;
+    final cat = state.bmiCategory;
+    final statusColor = _statusColor(cat);
+    // Map BMI 15..35 onto 0.0..1.0
+    final normalized = ((bmiVal - 15.0) / 20.0).clamp(0.04, 0.96);
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: walklyCardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('BMI Health', style: theme.textTheme.titleMedium),
+              const Spacer(),
+              Text(
+                bmiVal.toStringAsFixed(1),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: WalklyColors.ink,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: _statusBg(cat),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  cat,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: statusColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final w = constraints.maxWidth;
+              final thumbX = (normalized * w).clamp(9.0, w - 9.0);
+              return SizedBox(
+                height: 22,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(
+                        height: 9,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 18,
+                              child: Container(color: WalklyColors.blue),
+                            ),
+                            const SizedBox(width: 2),
+                            Expanded(
+                              flex: 32,
+                              child: Container(color: WalklyColors.mint),
+                            ),
+                            const SizedBox(width: 2),
+                            Expanded(
+                              flex: 25,
+                              child: Container(color: WalklyColors.amber),
+                            ),
+                            const SizedBox(width: 2),
+                            Expanded(
+                              flex: 25,
+                              child: Container(color: WalklyColors.coral),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: thumbX - 9,
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: statusColor, width: 3.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.16),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 6),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '18.5',
+                style: TextStyle(fontSize: 11, color: WalklyColors.inkMuted),
+              ),
+              Text(
+                '25.0',
+                style: TextStyle(fontSize: 11, color: WalklyColors.inkMuted),
+              ),
+              Text(
+                '30.0',
+                style: TextStyle(fontSize: 11, color: WalklyColors.inkMuted),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

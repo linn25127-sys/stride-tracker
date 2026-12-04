@@ -41,7 +41,10 @@ class ProfileScreen extends StatelessWidget {
               _InfoRow(label: 'Age', value: '${state.age} yrs'),
               _InfoRow(label: 'Weight', value: '${state.weightKg} kg'),
               _InfoRow(label: 'Height', value: '${state.heightCm} cm'),
-              _InfoRow(label: 'BMI', value: state.bmi.toStringAsFixed(1)),
+              _InfoRow(
+                label: 'BMI',
+                value: '${state.bmi.toStringAsFixed(1)} (${state.bmiCategory})',
+              ),
               _InfoRow(
                 label: 'Stride Length',
                 value: '${(state.strideMeters * 100).round()} cm',
@@ -56,7 +59,7 @@ class ProfileScreen extends StatelessWidget {
         ),
         const SizedBox(height: 16),
 
-        // Tracking Permissions Card
+        // Tracking Permissions Card (all 3 real Android permissions)
         Container(
           padding: const EdgeInsets.all(20),
           decoration: walklyCardDecoration(),
@@ -75,6 +78,110 @@ class ProfileScreen extends StatelessWidget {
                 title: 'Battery: No Restrictions',
                 granted: perms.batteryUnrestricted,
                 onGrant: state.requestBatteryUnrestricted,
+              ),
+              const Divider(height: 22),
+              _PermRow(
+                title: 'Live Notifications',
+                granted: perms.notifications,
+                onGrant: state.requestNotifications,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Sensor & Controls Card
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: walklyCardDecoration(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Step Sensor & Controls',
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 10),
+              _InfoRow(
+                label: 'Hardware Pedometer',
+                value: perms.hasHardwareSensor ? 'Detected' : 'Not Detected',
+              ),
+              _InfoRow(
+                label: 'Background Service',
+                value: state.isPaused
+                    ? 'Paused'
+                    : (perms.serviceRunning ? 'Active' : 'Ready'),
+                isLast: true,
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: WalklyColors.coralSoft,
+                        foregroundColor: WalklyColors.coral,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      onPressed: () async {
+                        await state.sendWalkReminderNow();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              behavior: SnackBarBehavior.floating,
+                              backgroundColor: WalklyColors.ink,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              content: const Text(
+                                'Walk Reminder notification sent!',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text(
+                        'Test Reminder',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: WalklyColors.surfaceSoft,
+                        foregroundColor: WalklyColors.ink,
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      onPressed: () async {
+                        await state.resetTodaySteps();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              behavior: SnackBarBehavior.floating,
+                              backgroundColor: WalklyColors.ink,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              content: const Text("Today's steps reset to 0"),
+                            ),
+                          );
+                        }
+                      },
+                      child: const Text(
+                        'Reset Today',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

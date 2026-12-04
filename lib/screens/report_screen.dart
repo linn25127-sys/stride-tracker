@@ -13,15 +13,18 @@ class ReportScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final data = state.reportMonthly
-        ? state.weeklySteps.map((s) => (s * 1.06).round()).toList()
-        : state.weeklySteps;
+    final data = state.weeklySteps;
     const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    final maxVal = math.max(state.dailyGoal, data.reduce(math.max));
+    final maxData = data.fold<int>(0, math.max);
+    final maxVal = math.max(state.dailyGoal, maxData);
     final selIdx = state.selectedReportDay;
-    final total = state.reportMonthly
-        ? state.totalWeeklySteps * 4
-        : state.totalWeeklySteps;
+    final total = state.totalWeeklySteps;
+    final weeklyTarget = state.reportMonthly
+        ? state.dailyGoal * 30
+        : state.dailyGoal * 7;
+    final pct = weeklyTarget > 0
+        ? ((total / weeklyTarget) * 100).round().clamp(0, 100)
+        : 0;
 
     return ListView(
       physics: const BouncingScrollPhysics(),
@@ -60,7 +63,7 @@ class ReportScreen extends StatelessWidget {
         ),
         const SizedBox(height: 22),
 
-        // Total Steps + Growth Badge
+        // Real Total Steps + Goal Progress Status
         Center(
           child: Column(
             children: [
@@ -91,12 +94,14 @@ class ReportScreen extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              const Text(
-                '↗ +12% this week',
+              Text(
+                total == 0
+                    ? 'Start walking to record your activity'
+                    : '$pct% of ${state.reportMonthly ? "monthly" : "weekly"} goal',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  color: WalklyColors.mint,
+                  color: total == 0 ? WalklyColors.inkMuted : WalklyColors.mint,
                 ),
               ),
             ],
@@ -122,7 +127,7 @@ class ReportScreen extends StatelessWidget {
         ),
         const SizedBox(height: 8),
 
-        // Dashed 10k Target Line + Coral Rounded Bars
+        // Dashed Target Line + Coral Rounded Bars
         SizedBox(
           height: 196,
           child: Stack(
@@ -158,7 +163,9 @@ class ReportScreen extends StatelessWidget {
                   children: List.generate(data.length, (i) {
                     final v = data[i];
                     final selected = i == selIdx;
-                    final h = math.max(24.0, (v / maxVal) * 144.0);
+                    final h = v == 0
+                        ? 10.0
+                        : math.max(18.0, (v / maxVal) * 144.0);
                     return Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -172,23 +179,25 @@ class ReportScreen extends StatelessWidget {
                               width: selected ? 24 : 20,
                               height: h,
                               decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: selected
-                                      ? const [
-                                          WalklyColors.coral,
-                                          WalklyColors.coralLight,
-                                        ]
-                                      : [
-                                          WalklyColors.coral.withValues(
-                                            alpha: 0.78,
-                                          ),
-                                          WalklyColors.coralLight.withValues(
-                                            alpha: 0.78,
-                                          ),
-                                        ],
-                                ),
+                                color: v == 0 ? WalklyColors.surfaceSoft : null,
+                                gradient: v == 0
+                                    ? null
+                                    : LinearGradient(
+                                        begin: Alignment.bottomCenter,
+                                        end: Alignment.topCenter,
+                                        colors: selected
+                                            ? const [
+                                                WalklyColors.coral,
+                                                WalklyColors.coralLight,
+                                              ]
+                                            : [
+                                                WalklyColors.coral.withValues(
+                                                  alpha: 0.78,
+                                                ),
+                                                WalklyColors.coralLight
+                                                    .withValues(alpha: 0.78),
+                                              ],
+                                      ),
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),

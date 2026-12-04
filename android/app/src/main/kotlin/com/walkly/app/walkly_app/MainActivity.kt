@@ -2,12 +2,12 @@ package com.walkly.app.walkly_app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
@@ -20,26 +20,45 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity(), SensorEventListener {
+class MainActivity : FlutterActivity() {
     private val controlChannel = "walkly/native"
     private val streamChannel = "walkly/step_stream"
     private val activityPermCode = 5101
+    private val notifPermCode = 5102
 
-    private var sensorManager: SensorManager? = null
-    private var stepCounterSensor: Sensor? = null
-    private var stepDetectorSensor: Sensor? = null
     private var eventSink: EventChannel.EventSink? = null
-    private var baselineSteps: Float = -1f
-    private var accumulatedSteps: Int = 0
+    private var receiverRegistered = false
+
+    private val stepReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != WalklyStepService.BROADCAST_UPDATE) return
+            val delta = intent.getIntExtra(WalklyStepService.EXTRA_DELTA, 0)
+            val paused = intent.getBooleanExtra(WalklyStepService.EXTRA_PAUSED, false)
+
+            // Clear buffered background steps once delivered live to Flutter
+            if (delta > 0 && eventSink != null) {
+                val prefs = getSharedPreferences(WalklyStepService.PREFS_NAME, Context.MODE_PRIVATE)
+                val cur = prefs.getInt(WalklyStepService.KEY_BG_STEPS, 0)
+                prefs.edit().putInt(WalklyStepService.KEY_BG_STEPS, (cur - delta).coerceAtLeast(0)).apply()
+            }
+
+            eventSink?.success(
+                mapOf(
+                    "delta" to delta,
+                    "paused" to paused
+                )
+            )
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        WalklyStepService.ensureChannels(this)
 
-        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        stepCounterSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-        stepDetectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
-
-        val prefs = getSharedPreferences("walkly_prefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences(WalklyStepService.PREFS_NAME, Context.MODE_PRIVATE)
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val hasHardwareSensor = sm?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
+            sm?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, controlChannel)
             .setMethodCallHandler { call, result ->
@@ -49,13 +68,16 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                             mapOf(
                                 "physicalActivity" to hasActivityPermission(),
                                 "batteryUnrestricted" to isBatteryUnrestricted(),
-                                "hasHardwareSensor" to (stepCounterSensor != null || stepDetectorSensor != null)
+                                "notifications" to hasNotificationPermission(),
+                                "hasHardwareSensor" to hasHardwareSensor,
+                                "serviceRunning" to WalklyStepService.isRunning,
+                                "isPaused" to prefs.getBoolean(WalklyStepService.KEY_PAUSED, false)
                             )
                         )
                     }
                     "requestPhysicalActivity" -> {
                         if (hasActivityPermission()) {
-                            registerStepSensor()
+                            startOrSyncService()
                             result.success(true)
                         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             ActivityCompat.requestPermissions(
@@ -65,7 +87,23 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                             )
                             result.success(false)
                         } else {
-                            registerStepSensor()
+                            startOrSyncService()
+                            result.success(true)
+                        }
+                    }
+                    "requestNotifications" -> {
+                        if (hasNotificationPermission()) {
+                            startOrSyncService()
+                            result.success(true)
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                notifPermCode
+                            )
+                            result.success(false)
+                        } else {
+                            startOrSyncService()
                             result.success(true)
                         }
                     }
@@ -73,13 +111,78 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                         requestIgnoreBatteryOptimizations()
                         result.success(isBatteryUnrestricted())
                     }
+                    "startTrackingService" -> {
+                        val steps = call.argument<Int>("steps") ?: 0
+                        val goal = call.argument<Int>("goal") ?: 10000
+                        val weightKg = call.argument<Int>("weightKg") ?: 65
+                        val heightCm = call.argument<Int>("heightCm") ?: 172
+                        val paused = call.argument<Boolean>("paused") ?: false
+                        startOrSyncService(
+                            steps = steps,
+                            goal = goal,
+                            weightKg = weightKg,
+                            heightCm = heightCm,
+                            paused = paused
+                        )
+                        result.success(true)
+                    }
+                    "syncNotification" -> {
+                        val steps = call.argument<Int>("steps") ?: 0
+                        val goal = call.argument<Int>("goal") ?: 10000
+                        val weightKg = call.argument<Int>("weightKg") ?: 65
+                        val heightCm = call.argument<Int>("heightCm") ?: 172
+                        val paused = call.argument<Boolean>("paused") ?: false
+                        startOrSyncService(
+                            steps = steps,
+                            goal = goal,
+                            weightKg = weightKg,
+                            heightCm = heightCm,
+                            paused = paused
+                        )
+                        result.success(true)
+                    }
+                    "setTrackingPaused" -> {
+                        val paused = call.argument<Boolean>("paused") ?: false
+                        prefs.edit().putBoolean(WalklyStepService.KEY_PAUSED, paused).apply()
+                        val intent = Intent(this, WalklyStepService::class.java).apply {
+                            action = WalklyStepService.ACTION_SET_PAUSED
+                            putExtra(WalklyStepService.EXTRA_PAUSED, paused)
+                        }
+                        launchServiceSafely(intent)
+                        result.success(true)
+                    }
+                    "sendWalkReminder" -> {
+                        val steps = call.argument<Int>("steps") ?: 0
+                        val goal = call.argument<Int>("goal") ?: 10000
+                        WalklyStepService.showDailyReminder(this, steps, goal)
+                        result.success(true)
+                    }
+                    "consumeBackgroundSteps" -> {
+                        val today = WalklyStepService.todayDateKey()
+                        val bgDate = prefs.getString(WalklyStepService.KEY_BG_DATE, null)
+                        val pending = if (bgDate == today) {
+                            prefs.getInt(WalklyStepService.KEY_BG_STEPS, 0)
+                        } else {
+                            0
+                        }
+                        prefs.edit()
+                            .putInt(WalklyStepService.KEY_BG_STEPS, 0)
+                            .putString(WalklyStepService.KEY_BG_DATE, today)
+                            .apply()
+                        result.success(pending)
+                    }
                     "saveState" -> {
                         val json = call.argument<String>("json") ?: "{}"
-                        prefs.edit().putString("state_json", json).apply()
+                        prefs.edit().putString("state_json_v2", json).apply()
                         result.success(true)
                     }
                     "loadState" -> {
-                        result.success(prefs.getString("state_json", null))
+                        result.success(prefs.getString("state_json_v2", null))
+                    }
+                    "exitApp" -> {
+                        // Close UI activity cleanly while WalklyStepService continues tracking in background
+                        finish()
+                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }
@@ -89,16 +192,68 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             .setStreamHandler(object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     eventSink = events
-                    if (hasActivityPermission()) {
-                        registerStepSensor()
-                    }
+                    registerUpdateReceiver()
                 }
 
                 override fun onCancel(arguments: Any?) {
                     eventSink = null
-                    unregisterStepSensor()
+                    unregisterUpdateReceiver()
                 }
             })
+    }
+
+    private fun startOrSyncService(
+        steps: Int? = null,
+        goal: Int? = null,
+        weightKg: Int? = null,
+        heightCm: Int? = null,
+        paused: Boolean? = null
+    ) {
+        val intent = Intent(this, WalklyStepService::class.java).apply {
+            action = WalklyStepService.ACTION_SYNC
+            if (steps != null) putExtra(WalklyStepService.EXTRA_STEPS, steps)
+            if (goal != null) putExtra(WalklyStepService.EXTRA_GOAL, goal)
+            if (weightKg != null) putExtra(WalklyStepService.EXTRA_WEIGHT, weightKg)
+            if (heightCm != null) putExtra(WalklyStepService.EXTRA_HEIGHT, heightCm)
+            if (paused != null) putExtra(WalklyStepService.EXTRA_PAUSED, paused)
+        }
+        launchServiceSafely(intent)
+    }
+
+    private fun launchServiceSafely(intent: Intent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasActivityPermission()) {
+                ContextCompat.startForegroundService(this, intent)
+            } else {
+                startService(intent)
+            }
+        } catch (_: Exception) {
+            try {
+                startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun registerUpdateReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter(WalklyStepService.BROADCAST_UPDATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(stepReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(stepReceiver, filter)
+        }
+        receiverRegistered = true
+    }
+
+    private fun unregisterUpdateReceiver() {
+        if (!receiverRegistered) return
+        try {
+            unregisterReceiver(stepReceiver)
+        } catch (_: Exception) {
+        }
+        receiverRegistered = false
     }
 
     private fun hasActivityPermission(): Boolean {
@@ -106,6 +261,14 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         return ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACTIVITY_RECOGNITION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -132,57 +295,22 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         }
     }
 
-    private fun registerStepSensor() {
-        val sm = sensorManager ?: return
-        sm.unregisterListener(this)
-        val sensor = stepCounterSensor ?: stepDetectorSensor ?: return
-        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)
-    }
-
-    private fun unregisterStepSensor() {
-        sensorManager?.unregisterListener(this)
-    }
-
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == activityPermCode &&
+        if ((requestCode == activityPermCode || requestCode == notifPermCode) &&
             grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) {
-            registerStepSensor()
+            startOrSyncService()
         }
     }
-
-    override fun onSensorChanged(event: SensorEvent?) {
-        event ?: return
-        when (event.sensor.type) {
-            Sensor.TYPE_STEP_COUNTER -> {
-                val total = event.values.firstOrNull() ?: return
-                if (baselineSteps < 0f) {
-                    baselineSteps = total
-                    return
-                }
-                val delta = (total - baselineSteps).toInt().coerceAtLeast(0)
-                if (delta > accumulatedSteps) {
-                    val inc = delta - accumulatedSteps
-                    accumulatedSteps = delta
-                    eventSink?.success(inc)
-                }
-            }
-            Sensor.TYPE_STEP_DETECTOR -> {
-                eventSink?.success(1)
-            }
-        }
-    }
-
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDestroy() {
-        unregisterStepSensor()
+        unregisterUpdateReceiver()
         super.onDestroy()
     }
 }

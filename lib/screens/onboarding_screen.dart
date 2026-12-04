@@ -34,23 +34,22 @@ class _WalklyOnboardingScreenState extends State<WalklyOnboardingScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Refresh permission badges automatically when returning from Android Battery Settings
     if (state == AppLifecycleState.resumed) {
       widget.state.refreshPermissions();
     }
   }
 
-  void _nextStep() {
+  Future<void> _nextStep() async {
     HapticFeedback.lightImpact();
     if (_step < 2) {
       setState(() => _step++);
-      _pageController.animateToPage(
+      await _pageController.animateToPage(
         _step,
         duration: const Duration(milliseconds: 340),
         curve: Curves.easeOutCubic,
       );
     } else {
-      widget.state.completeOnboarding();
+      await widget.state.completeOnboarding();
     }
   }
 
@@ -434,102 +433,100 @@ class _Step3Permissions extends StatelessWidget {
         Text('Enable live tracking', style: theme.textTheme.headlineMedium),
         const SizedBox(height: 6),
         Text(
-          'Grant two quick permissions for accurate background counting',
+          'Grant quick permissions for accurate 24/7 counting & live progress bar',
           style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14.5),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 20),
 
         // Permission 1: Physical Activity
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: walklyCardDecoration(),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: const BoxDecoration(
-                  color: WalklyColors.coralSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.directions_run_rounded,
-                  color: WalklyColors.coral,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Physical Activity',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Reads your phone motion sensor to count steps accurately.',
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    perms.physicalActivity
-                        ? _AllowedPill()
-                        : _AllowButton(onTap: state.requestPhysicalActivity),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        _PermissionCard(
+          icon: Icons.directions_run_rounded,
+          iconColor: WalklyColors.coral,
+          iconBg: WalklyColors.coralSoft,
+          title: 'Physical Activity',
+          subtitle: 'Reads your phone motion sensor to count steps accurately.',
+          allowed: perms.physicalActivity,
+          onAllow: state.requestPhysicalActivity,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
 
         // Permission 2: Battery No Restrictions
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: walklyCardDecoration(),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: const BoxDecoration(
-                  color: WalklyColors.blueSoft,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.battery_charging_full_rounded,
-                  color: WalklyColors.blue,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Battery: No Restrictions',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Prevents Android from pausing background step tracking.',
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 12),
-                    perms.batteryUnrestricted
-                        ? _AllowedPill()
-                        : _AllowButton(onTap: state.requestBatteryUnrestricted),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        _PermissionCard(
+          icon: Icons.battery_charging_full_rounded,
+          iconColor: WalklyColors.blue,
+          iconBg: WalklyColors.blueSoft,
+          title: 'Battery: No Restrictions',
+          subtitle: 'Prevents Android from pausing background step tracking.',
+          allowed: perms.batteryUnrestricted,
+          onAllow: state.requestBatteryUnrestricted,
+        ),
+        const SizedBox(height: 14),
+
+        // Permission 3: Live Notifications
+        _PermissionCard(
+          icon: Icons.notifications_active_rounded,
+          iconColor: WalklyColors.mint,
+          iconBg: WalklyColors.mintSoft,
+          title: 'Live Notifications',
+          subtitle:
+              'Shows your live step bar, calories & Pause/Resume controls.',
+          allowed: perms.notifications,
+          onAllow: state.requestNotifications,
         ),
       ],
+    );
+  }
+}
+
+class _PermissionCard extends StatelessWidget {
+  const _PermissionCard({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBg,
+    required this.title,
+    required this.subtitle,
+    required this.allowed,
+    required this.onAllow,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBg;
+  final String title;
+  final String subtitle;
+  final bool allowed;
+  final VoidCallback onAllow;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: walklyCardDecoration(),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+            child: Icon(icon, color: iconColor, size: 24),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(subtitle, style: theme.textTheme.bodyMedium),
+                const SizedBox(height: 12),
+                allowed ? _AllowedPill() : _AllowButton(onTap: onAllow),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

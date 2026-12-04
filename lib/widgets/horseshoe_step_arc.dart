@@ -4,23 +4,29 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/walkly_state.dart';
 import '../theme/walkly_theme.dart';
+import 'walkly_sneaker_icon.dart';
 
-/// Thick rounded Coral-to-Orange horseshoe step arc with smooth rolling odometer digits.
+/// Spacious rounded Coral-to-Orange horseshoe step arc with zero text overlap,
+/// custom sneaker emblem, live Tracking/Pause pill, and streak chip.
 class HorseshoeStepArc extends StatelessWidget {
   const HorseshoeStepArc({
     super.key,
     required this.steps,
     required this.goal,
     required this.streakDays,
+    required this.isPaused,
+    required this.onTogglePause,
   });
 
   final int steps;
   final int goal;
   final int streakDays;
+  final bool isPaused;
+  final VoidCallback onTogglePause;
 
   @override
   Widget build(BuildContext context) {
-    final progress = (steps / goal).clamp(0.0, 1.0);
+    final progress = goal > 0 ? (steps / goal).clamp(0.0, 1.0) : 0.0;
     final remaining = (goal - steps).clamp(0, goal);
 
     return Container(
@@ -31,39 +37,43 @@ class HorseshoeStepArc extends StatelessWidget {
         children: [
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: progress),
-            duration: const Duration(milliseconds: 900),
+            duration: const Duration(milliseconds: 700),
             curve: Curves.easeOutCubic,
             builder: (context, animProg, _) {
               return SizedBox(
-                width: 224,
-                height: 192,
+                width: 256,
+                height: 214,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
                     CustomPaint(
-                      size: const Size(224, 192),
-                      painter: _HorseshoePainter(progress: animProg),
+                      size: const Size(256, 214),
+                      painter: _HorseshoePainter(
+                        progress: animProg,
+                        isPaused: isPaused,
+                      ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.only(top: 18),
+                      padding: const EdgeInsets.only(top: 10),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.directions_run_rounded,
-                            size: 30,
+                          WalklySneakerIcon(
+                            size: 32,
                             color: WalklyColors.ink,
+                            accentColor: isPaused
+                                ? WalklyColors.amber
+                                : WalklyColors.coral,
                           ),
                           const SizedBox(height: 6),
                           TweenAnimationBuilder<int>(
-                            tween: IntTween(begin: 0, end: steps),
-                            duration: const Duration(milliseconds: 700),
-                            curve: Curves.easeOutCubic,
+                            tween: IntTween(begin: steps, end: steps),
+                            duration: const Duration(milliseconds: 350),
                             builder: (context, val, _) {
                               return Text(
                                 fmtNum(val),
                                 style: const TextStyle(
-                                  fontSize: 40,
+                                  fontSize: 42,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: -1.4,
                                   color: WalklyColors.ink,
@@ -78,10 +88,13 @@ class HorseshoeStepArc extends StatelessWidget {
                             remaining > 0
                                 ? 'Goal: ${fmtNum(goal)} • ${fmtNum(remaining)} to go'
                                 : 'Goal ${fmtNum(goal)} Reached!',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: WalklyColors.inkMuted,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: remaining > 0
+                                  ? WalklyColors.inkMuted
+                                  : WalklyColors.mint,
                             ),
                           ),
                         ],
@@ -92,21 +105,74 @@ class HorseshoeStepArc extends StatelessWidget {
               );
             },
           ),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: WalklyColors.coralSoft,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              '$streakDays-Day Streak \u{1F525}',
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: WalklyColors.coral,
+          const SizedBox(height: 6),
+          // Interactive Tracking / Pause Pill + Streak Pill
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              GestureDetector(
+                onTap: onTogglePause,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isPaused
+                        ? WalklyColors.amberSoft
+                        : WalklyColors.mintSoft,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: isPaused
+                              ? WalklyColors.amber
+                              : WalklyColors.mint,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        isPaused ? 'Paused • Resume' : 'Tracking • Pause',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: isPaused
+                              ? WalklyColors.amber
+                              : WalklyColors.mint,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: WalklyColors.coralSoft,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '$streakDays-Day Streak \u{1F525}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: WalklyColors.coral,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -115,20 +181,21 @@ class HorseshoeStepArc extends StatelessWidget {
 }
 
 class _HorseshoePainter extends CustomPainter {
-  _HorseshoePainter({required this.progress});
+  _HorseshoePainter({required this.progress, required this.isPaused});
 
   final double progress;
+  final bool isPaused;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.57);
+    final center = Offset(size.width / 2, size.height * 0.56);
     const strokeW = 16.0;
-    final radius = size.width * 0.42;
+    final radius = size.width * 0.43;
     final rect = Rect.fromCircle(center: center, radius: radius);
 
-    // 230-degree horseshoe starting from bottom-left (155 deg)
-    const startAngle = 155 * math.pi / 180;
-    const totalSweep = 230 * math.pi / 180;
+    // 236-degree wide horseshoe so bottom label has ample clearance
+    const startAngle = 152 * math.pi / 180;
+    const totalSweep = 236 * math.pi / 180;
 
     // Soft peach track
     canvas.drawArc(
@@ -137,13 +204,14 @@ class _HorseshoePainter extends CustomPainter {
       totalSweep,
       false,
       Paint()
-        ..color = WalklyColors.coral.withValues(alpha: 0.16)
+        ..color = (isPaused ? WalklyColors.amber : WalklyColors.coral)
+            .withValues(alpha: 0.15)
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeW
         ..strokeCap = StrokeCap.round,
     );
 
-    if (progress <= 0.005) return;
+    if (progress <= 0.002) return;
 
     canvas.drawArc(
       rect,
@@ -151,10 +219,12 @@ class _HorseshoePainter extends CustomPainter {
       totalSweep * progress.clamp(0.0, 1.0),
       false,
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.bottomLeft,
           end: Alignment.topRight,
-          colors: [WalklyColors.coral, WalklyColors.coralLight],
+          colors: isPaused
+              ? const [WalklyColors.amber, Color(0xFFFBBF24)]
+              : const [WalklyColors.coral, WalklyColors.coralLight],
         ).createShader(rect)
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeW
@@ -164,5 +234,5 @@ class _HorseshoePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _HorseshoePainter oldDelegate) =>
-      oldDelegate.progress != progress;
+      oldDelegate.progress != progress || oldDelegate.isPaused != isPaused;
 }
