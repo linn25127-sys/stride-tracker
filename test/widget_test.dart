@@ -1,12 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stride_app/main.dart';
+import 'package:walkly_app/main.dart';
 
 void main() {
-  testWidgets('STRIDE app launches splash animation cleanly', (
+  testWidgets('Walkly launches into 3-step onboarding cleanly', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const StrideApp());
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.textContaining('%'), findsOneWidget);
+    await tester.pumpWidget(const WalklyApp());
+    await tester.pumpAndSettle();
+    expect(find.text('Tell us about you'), findsOneWidget);
+    expect(find.text('1 of 3'), findsOneWidget);
   });
 }

@@ -1,13 +1,18 @@
-package com.stride.app.stride_app
+package com.walkly.app.walkly_app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -16,9 +21,9 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity(), SensorEventListener {
-    private val controlChannel = "stride/step_control"
-    private val streamChannel = "stride/step_stream"
-    private val permissionReqCode = 4021
+    private val controlChannel = "walkly/native"
+    private val streamChannel = "walkly/step_stream"
+    private val activityPermCode = 5101
 
     private var sensorManager: SensorManager? = null
     private var stepCounterSensor: Sensor? = null
@@ -34,25 +39,21 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         stepCounterSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         stepDetectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
 
+        val prefs = getSharedPreferences("walkly_prefs", Context.MODE_PRIVATE)
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, controlChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "getStatus" -> {
-                        val hasHardware = stepCounterSensor != null || stepDetectorSensor != null
-                        val hasPerm = hasActivityPermission()
+                    "getPermissions" -> {
                         result.success(
                             mapOf(
-                                "hasHardware" to hasHardware,
-                                "hasPermission" to hasPerm,
-                                "sensorType" to when {
-                                    stepCounterSensor != null -> "TYPE_STEP_COUNTER"
-                                    stepDetectorSensor != null -> "TYPE_STEP_DETECTOR"
-                                    else -> "NONE"
-                                }
+                                "physicalActivity" to hasActivityPermission(),
+                                "batteryUnrestricted" to isBatteryUnrestricted(),
+                                "hasHardwareSensor" to (stepCounterSensor != null || stepDetectorSensor != null)
                             )
                         )
                     }
-                    "requestPermission" -> {
+                    "requestPhysicalActivity" -> {
                         if (hasActivityPermission()) {
                             registerStepSensor()
                             result.success(true)
@@ -60,13 +61,25 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                             ActivityCompat.requestPermissions(
                                 this,
                                 arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
-                                permissionReqCode
+                                activityPermCode
                             )
                             result.success(false)
                         } else {
                             registerStepSensor()
                             result.success(true)
                         }
+                    }
+                    "requestBatteryUnrestricted" -> {
+                        requestIgnoreBatteryOptimizations()
+                        result.success(isBatteryUnrestricted())
+                    }
+                    "saveState" -> {
+                        val json = call.argument<String>("json") ?: "{}"
+                        prefs.edit().putString("state_json", json).apply()
+                        result.success(true)
+                    }
+                    "loadState" -> {
+                        result.success(prefs.getString("state_json", null))
                     }
                     else -> result.notImplemented()
                 }
@@ -96,6 +109,29 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun isBatteryUnrestricted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestIgnoreBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (isBatteryUnrestricted()) return
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     private fun registerStepSensor() {
         val sm = sensorManager ?: return
         sm.unregisterListener(this)
@@ -113,7 +149,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == permissionReqCode &&
+        if (requestCode == activityPermCode &&
             grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) {
@@ -143,9 +179,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
-        // Not needed.
-    }
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onDestroy() {
         unregisterStepSensor()

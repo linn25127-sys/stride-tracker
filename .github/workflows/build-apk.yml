@@ -1,4 +1,4 @@
-name: Build STRIDE Step Counter APK
+name: Build Walkly Step Counter APK
 
 on:
   push:
@@ -37,5 +37,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: STRIDE-Step-Counter-APK
+          name: Walkly-Step-Counter-APK
           path: build/app/outputs/flutter-apk/app-release.apk

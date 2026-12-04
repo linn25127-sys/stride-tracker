@@ -1,4 +1,4 @@
-# stride_app
+# walkly_app
 
 A new Flutter project.
 

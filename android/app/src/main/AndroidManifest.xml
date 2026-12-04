@@ -1,9 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
 
     <application
-        android:label="STRIDE"
+        android:label="Walkly"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
